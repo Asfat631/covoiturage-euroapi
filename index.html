@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Covoiturage Euroapi – Vertolaye</title>
+<meta name="claude:search" content="Application mobile de covoiturage entre collègues : on saisit chaque journée (conducteur, passagers à l'aller et au retour, péage, navette depuis la gare), et l'application calcule combien chaque passager doit au conducteur. Trois onglets sobres sur fond vert sombre : Journée, Récapitulatif et Réglages, avec un bouton pour copier le récapitulatif. Équivalent d'un tableur de partage de frais de trajet.">
+<meta name="theme-color" content="#00463c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Covoiturage">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: outil de travail sobre, chiffres d'abord, phrases claires « X doit Y € à Z ».
+   IDEA: un carnet de bord de ligne de transport, comme un ticket de trajet.
+   PICTURE: le formulaire et le récapitulatif eux-mêmes ; le montant dû en très grand.
+   COLOUR and TYPE: vert profond #00463c, blanc, vert clair #e6f5c8, corail #ff6f59 pour les erreurs ; Inter Tight + Inter.
+   LAYOUT: une colonne de 640px max, en-tête vert, barre d'onglets fixe en bas sur téléphone. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f2,#0d1714);--card:light-dark(#ffffff,#15231f);--ink:light-dark(#10201b,#e9f1ec);--mute:light-dark(#566760,#9db0a7);--line:light-dark(#dbe3dd,#2a3b35);--green:#00463c;--green2:light-dark(#00695a,#5fd0b5);--lime:#e6f5c8;--soft:light-dark(#e6f5c8,#1d3a30);--coral:#ff6f59;--err:light-dark(#b3321f,#ff8b78)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;line-height:1.1;margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.hint{color:var(--mute);font-size:14px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--green);color:#fff;padding:calc(env(safe-area-inset-top) + 14px) 0 18px}
+.top .wrap{display:flex;align-items:center;gap:14px}
+.logo{height:40px;flex:none;display:flex;align-items:center}
+.logo img{height:40px;width:auto;max-width:150px;object-fit:contain;background:#fff;border-radius:8px;padding:4px 8px}
+.wordmark{font:700 22px/1 "Inter Tight",Inter,sans-serif;letter-spacing:.02em;background:#fff;color:var(--green);padding:9px 11px;border-radius:8px}
+.top h1{font-size:19px;font-weight:600;color:var(--lime)}
+.top h1 span{display:block;color:#fff;font-size:24px;font-weight:700}
+.tabs{display:flex;gap:4px;background:var(--green);padding:0 16px 0;max-width:640px;margin:0 auto}
+.tabs a{flex:1;text-align:center;color:#cfe3da;text-decoration:none;font-weight:600;padding:12px 6px;border-radius:12px 12px 0 0;min-height:44px}
+.tabs a[aria-current=page]{background:var(--bg);color:var(--ink)}
+.tabbar{background:var(--green)}
+@media(max-width:600px){
+ .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -4px 16px rgb(0 0 0/.18)}
+ .tabs{padding:6px 8px}
+ .tabs a{border-radius:12px;padding:10px 4px;font-size:15px}
+ .tabs a[aria-current=page]{background:var(--lime);color:var(--green)}
+ main{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+}
+</style>
+<header class="top">
+ <div class="wrap">
+  <div class="logo" id="logoSlot"><img id="logoImg" alt="Euroapi" hidden><span class="wordmark" id="wordmark">EUROAPI</span></div>
+  <h1>Covoiturage<span>Euroapi – Vertolaye</span></h1>
+ </div>
+</header>
+<nav class="tabbar" aria-label="Onglets"><div class="tabs">
+ <a href="#journee" data-tab="journee">Journée</a>
+ <a href="#recap" data-tab="recap">Récapitulatif</a>
+ <a href="#reglages" data-tab="reglages">Réglages</a>
+</div></nav>
+
+<style>
+main{padding-top:18px}
+section[data-view]{display:none}section[data-view].on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 14px}
+.card h2{font-size:20px;margin-bottom:12px}
+.card h3{font-size:17px;margin-bottom:10px}
+label.f{display:block;margin:0 0 12px}
+label.f>span{display:block;font-size:14px;font-weight:600;color:var(--mute);margin-bottom:5px}
+input[type=text],input[type=date],input[type=search],select,textarea{width:100%;min-height:46px;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--green2);outline-offset:2px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.unit{position:relative}.unit input{padding-right:64px}.unit i{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--mute);font-size:14px;pointer-events:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600;cursor:pointer}
+.btn.pri{background:var(--green);border-color:var(--green);color:#fff}
+.btn.full{width:100%}
+.btn.sm{min-height:40px;padding:6px 12px;font-size:14px}
+.btn.danger{color:var(--err)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.seg button{border:0;background:none;min-height:46px;padding:6px 4px;font-weight:600;font-size:15px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--green);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);font-weight:500;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--soft);border-color:var(--green2);color:light-dark(var(--green),#cfeee4);font-weight:600}
+.chip[aria-pressed=true]::before{content:"✓ "}
+.check{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:8px 0;cursor:pointer}
+.check input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--green)}
+.err{color:var(--err);font-size:14px;font-weight:600}
+.ok{color:var(--green2);font-size:14px;font-weight:600}
+.leg{border-top:1px dashed var(--line);margin-top:12px;padding-top:12px}
+.preview{background:var(--soft);border-radius:12px;padding:10px 12px;margin-top:12px;font-size:15px}
+.preview b{font-family:"Inter Tight",Inter,sans-serif}
+details.params{margin-top:4px}
+details.params summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;z-index:50;max-width:90vw;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+@media(min-width:601px){.toast{bottom:24px}}
+</style>
+<main class="wrap">
+
+<!-- ============ JOURNÉE ============ -->
+<section data-view="journee" id="v-journee">
+ <div class="card" id="noMembers" hidden>
+  <h2>Commencez par le groupe</h2>
+  <p>Ajoutez les membres du covoiturage et les réglages de la voiture dans l'onglet Réglages.</p>
+  <a class="btn pri" href="#reglages">Ouvrir les réglages</a>
+ </div>
+
+ <form class="card" id="dayForm" novalidate>
+  <h2 id="formTitle">Ajouter une journée</h2>
+  <div class="grid2">
+   <label class="f"><span>Date</span><input type="date" id="fDate" required></label>
+   <label class="f"><span>Péage</span>
+    <select id="fPeage">
+     <option value="aucun">Aucun</option>
+     <option value="aller">Aller seulement</option>
+     <option value="retour">Retour seulement</option>
+     <option value="ar">Aller et retour</option>
+    </select></label>
+  </div>
+  <div class="f"><span class="hint" style="display:block;font-weight:600;margin-bottom:5px">Trajets</span>
+   <div class="seg" id="fType" role="group" aria-label="Trajets">
+    <button type="button" data-v="ar">Aller-retour</button>
+    <button type="button" data-v="a">Aller seul</button>
+    <button type="button" data-v="r">Retour seul</button>
+   </div>
+  </div>
+  <div id="legAller" class="leg"></div>
+  <div id="legRetour" class="leg"></div>
+
+  <details class="params leg" id="paramsBox">
+   <summary>Paramètres de calcul de cette journée</summary>
+   <p class="hint">Repris des réglages au moment de la saisie, puis conservés avec la journée : changer les réglages plus tard ne modifie pas son coût.</p>
+   <div class="grid2">
+    <label class="f"><span>Consommation</span><div class="unit"><input type="text" inputmode="decimal" data-p="conso"><i>L/100</i></div></label>
+    <label class="f"><span>Prix carburant</span><div class="unit"><input type="text" inputmode="decimal" data-p="prix"><i>€/L</i></div></label>
+    <label class="f"><span>Aller jusqu'à Euroapi</span><div class="unit"><input type="text" inputmode="decimal" data-p="km.aller"><i>km</i></div></label>
+    <label class="f"><span>Retour depuis Euroapi</span><div class="unit"><input type="text" inputmode="decimal" data-p="km.retour"><i>km</i></div></label>
+    <label class="f"><span>Aller jusqu'à la gare</span><div class="unit"><input type="text" inputmode="decimal" data-p="kmGare.aller"><i>km</i></div></label>
+    <label class="f"><span>Retour depuis la gare</span><div class="unit"><input type="text" inputmode="decimal" data-p="kmGare.retour"><i>km</i></div></label>
+    <label class="f"><span>Péage aller</span><div class="unit"><input type="text" inputmode="decimal" data-p="peage.aller"><i>€</i></div></label>
+    <label class="f"><span>Péage retour</span><div class="unit"><input type="text" inputmode="decimal" data-p="peage.retour"><i>€</i></div></label>
+   </div>
+   <button type="button" class="btn sm" id="reloadParams">Reprendre les réglages actuels</button>
+  </details>
+
+  <div class="preview" id="dayPreview"></div>
+  <p class="err" id="formErr" role="alert"></p>
+  <div class="row">
+   <button type="submit" class="btn pri" id="saveBtn" style="flex:1">Enregistrer la journée</button>
+   <button type="button" class="btn" id="cancelEdit" hidden>Annuler</button>
+  </div>
+ </form>
+
+ <div class="card">
+  <h2>Journées enregistrées</h2>
+  <div id="dayList"></div>
+ </div>
+</section>
+
+<style>
+.debts{list-style:none;margin:0;padding:0}
+.debts li{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line);font-size:17px}
+.debts li:last-child{border-bottom:0}
+.debts .amt{font:700 22px/1 "Inter Tight",Inter,sans-serif;color:var(--green2);padding:0 2px}
+.big{font:700 clamp(34px,9vw,48px)/1 "Inter Tight",Inter,sans-serif;font-variant-numeric:tabular-nums}
+.sum{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.sum table{width:100%;border-collapse:collapse;font-size:15px}
+.sum td{padding:6px 0;border-bottom:1px solid var(--line)}
+.sum td:last-child{text-align:right}
+.dayd{border-top:1px solid var(--line);padding:12px 0}
+.dayd:first-child{border-top:0;padding-top:0}
+.dayd h3{font-size:16px;display:flex;justify-content:space-between;gap:10px}
+.dayd p{margin:4px 0;font-size:15px}
+.dayd .who{color:var(--mute);font-size:14px}
+.copybox{width:100%;min-height:180px;margin-top:10px;font-size:14px}
+@media(max-width:480px){.sum{grid-template-columns:minmax(0,1fr)}}
+</style>
+<!-- ============ RÉCAPITULATIF ============ -->
+<section data-view="recap" id="v-recap">
+ <div class="card">
+  <h2>Période</h2>
+  <div class="chips" id="presets" style="margin-bottom:12px">
+   <button type="button" class="chip" data-p="month">Ce mois-ci</button>
+   <button type="button" class="chip" data-p="prev">Mois dernier</button>
+   <button type="button" class="chip" data-p="week">Cette semaine</button>
+   <button type="button" class="chip" data-p="all">Tout</button>
+  </div>
+  <div class="grid2">
+   <label class="f"><span>Du</span><input type="date" id="rFrom"></label>
+   <label class="f"><span>Au</span><input type="date" id="rTo"></label>
+  </div>
+  <label class="check"><input type="checkbox" id="rNet"><span>Compenser les dettes réciproques<br><span class="hint">Si deux personnes se doivent mutuellement de l'argent, seule la différence est affichée.</span></span></label>
+ </div>
+
+ <div class="card">
+  <h2>À régler</h2>
+  <div id="rDebts"></div>
+  <div class="row" style="margin-top:14px">
+   <button type="button" class="btn pri" id="copyBtn" style="flex:1">Copier le récapitulatif</button>
+   <button type="button" class="btn" id="shareBtn" hidden>Partager</button>
+  </div>
+  <textarea class="copybox" id="copyFallback" readonly hidden aria-label="Texte du récapitulatif"></textarea>
+ </div>
+
+ <div class="card">
+  <h2>Totaux de la période</h2>
+  <p class="hint" style="margin:0">Frais de voiture</p>
+  <p class="big" id="rTotal" style="margin:4px 0 14px">0,00 €</p>
+  <div class="sum">
+   <div><h3>Par passager (à payer)</h3><table id="rByPax"></table></div>
+   <div><h3>Par conducteur (à recevoir)</h3><table id="rByDrv"></table></div>
+  </div>
+  <p class="hint" id="rRule" style="margin-bottom:0">Chaque trajet est partagé à parts égales entre les occupants de la voiture, conducteur compris. Les centimes d'arrondi restent à la charge du conducteur, pour que la somme des parts corresponde exactement au coût du trajet.</p>
+ </div>
+
+ <div class="card">
+  <h2>Détail par jour</h2>
+  <div id="rDays"></div>
+ </div>
+</section>
+
+<style>
+.addr{position:relative}
+.sugg{list-style:none;margin:4px 0 0;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--card);position:absolute;left:0;right:0;z-index:30;box-shadow:0 8px 24px rgb(0 0 0/.15);max-height:260px;overflow:auto}
+.sugg li button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px;min-height:44px;border-radius:8px;cursor:pointer}
+.sugg li button:hover,.sugg li button:focus{background:var(--soft)}
+.sugg small{display:block;color:var(--mute)}
+.members{list-style:none;margin:0 0 12px;padding:0}
+.members li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.saved{font-size:13px;color:var(--green2);font-weight:600;min-height:20px}
+</style>
+<!-- ============ RÉGLAGES ============ -->
+<section data-view="reglages" id="v-reglages">
+ <div class="card">
+  <h2>Membres du groupe</h2>
+  <ul class="members" id="memberList"></ul>
+  <form class="row" id="memberForm">
+   <input type="text" id="memberName" placeholder="Prénom" autocomplete="off" style="flex:1" aria-label="Prénom du membre">
+   <button class="btn pri" type="submit">Ajouter</button>
+  </form>
+ </div>
+
+ <div class="card">
+  <h2>Trajet</h2>
+  <div class="f addr" data-addr="meeting">
+   <label for="a-meeting" style="display:block;font-size:14px;font-weight:600;color:var(--mute);margin-bottom:5px">Point de rendez-vous</label>
+   <input type="search" id="a-meeting" placeholder="Rechercher une adresse…" autocomplete="off" enterkeyhint="done">
+  </div>
+  <div class="f addr" data-addr="dest">
+   <label for="a-dest" style="display:block;font-size:14px;font-weight:600;color:var(--mute);margin-bottom:5px">Destination</label>
+   <input type="search" id="a-dest" autocomplete="off" enterkeyhint="done">
+  </div>
+  <div class="f addr" data-addr="gare">
+   <label for="a-gare" style="display:block;font-size:14px;font-weight:600;color:var(--mute);margin-bottom:5px">Gare de Courpière (départ de la navette)</label>
+   <input type="search" id="a-gare" autocomplete="off" enterkeyhint="done">
+  </div>
+  <p class="hint" id="addrNote">Choisissez une suggestion ou tapez l'adresse à la main.</p>
+ </div>
+
+ <div class="card">
+  <h2>Voiture et carburant</h2>
+  <div class="grid2">
+   <label class="f"><span>Consommation</span><div class="unit"><input type="text" inputmode="decimal" data-s="conso" placeholder="3,95"><i>L/100</i></div></label>
+   <label class="f"><span>Prix du carburant</span><div class="unit"><input type="text" inputmode="decimal" data-s="prix" placeholder="2,25"><i>€/L</i></div></label>
+  </div>
+ </div>
+
+ <div class="card">
+  <h2>Distances et péages</h2>
+  <div class="grid2">
+   <label class="f"><span>Aller : RDV → Euroapi</span><div class="unit"><input type="text" inputmode="decimal" data-s="km.aller"><i>km</i></div></label>
+   <label class="f"><span>Retour : Euroapi → RDV</span><div class="unit"><input type="text" inputmode="decimal" data-s="km.retour"><i>km</i></div></label>
+   <label class="f"><span>Aller : RDV → gare</span><div class="unit"><input type="text" inputmode="decimal" data-s="kmGare.aller"><i>km</i></div></label>
+   <label class="f"><span>Retour : gare → RDV</span><div class="unit"><input type="text" inputmode="decimal" data-s="kmGare.retour"><i>km</i></div></label>
+   <label class="f"><span>Péage aller</span><div class="unit"><input type="text" inputmode="decimal" data-s="peage.aller" placeholder="0"><i>€</i></div></label>
+   <label class="f"><span>Péage retour</span><div class="unit"><input type="text" inputmode="decimal" data-s="peage.retour" placeholder="0"><i>€</i></div></label>
+  </div>
+  <button type="button" class="btn full" id="calcDist">Calculer les distances routières</button>
+  <p class="hint" id="distNote">Distances routières calculées avec le service d'itinéraire de l'IGN, toujours modifiables à la main.</p>
+  <p class="saved" id="savedNote" aria-live="polite"></p>
+ </div>
+
+ <div class="card">
+  <h2>Installer sur le téléphone</h2>
+  <button type="button" class="btn pri full" id="installBtn" hidden>Installer l'application</button>
+  <p><b>iPhone (Safari)</b> : bouton Partager, puis « Sur l'écran d'accueil ».</p>
+  <p style="margin-bottom:0"><b>Android (Chrome)</b> : menu ⋮, puis « Ajouter à l'écran d'accueil » ou « Installer l'application ».</p>
+ </div>
+
+ <div class="card">
+  <h2>Logo</h2>
+  <p class="hint">Le logo s'affiche en haut de l'application sur cet appareil. Sur la version en ligne, il suffit de déposer un fichier <code>logo.png</code> à côté de l'application.</p>
+  <div class="row">
+   <label class="btn"><input type="file" id="logoFile" accept="image/*" hidden>Choisir une image</label>
+   <button type="button" class="btn" id="logoReset">Retirer</button>
+  </div>
+ </div>
+
+ <div class="card">
+  <h2>Sauvegarde</h2>
+  <p class="hint">Les réglages et l'historique restent sur cet appareil. Copiez une sauvegarde pour les transférer sur un autre téléphone.</p>
+  <div class="row">
+   <button type="button" class="btn" id="exportBtn">Copier la sauvegarde</button>
+   <button type="button" class="btn" id="importToggle">Restaurer…</button>
+  </div>
+  <div id="importBox" hidden style="margin-top:12px">
+   <textarea id="importText" class="copybox" placeholder="Collez ici le texte de la sauvegarde"></textarea>
+   <div class="row" style="margin-top:8px">
+    <button type="button" class="btn pri" id="importBtn">Remplacer les données de cet appareil</button>
+   </div>
+   <p class="err" id="importErr"></p>
+  </div>
+ </div>
+</section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+// CALC-START — logique de calcul, sans dépendance au navigateur (testée à part)
+const Calc = (() => {
+  const num = v => {
+    if (v === null || v === undefined) return null;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    const s = String(v).replace(/[\s  €]/g, '').replace(',', '.');
+    if (s === '') return null;
+    const n = Number(s);
+    return isFinite(n) ? n : null;
+  };
+  const SENS = ['aller', 'retour'];
+  const sensActif = (day, sens) => day.type === 'ar' || (day.type === 'a' && sens === 'aller') || (day.type === 'r' && sens === 'retour');
+  const peageActif = (day, sens) => day.peage === 'ar' || day.peage === sens;
+
+  // Coût exact (non arrondi) d'un trajet en voiture
+  const tripExact = (km, conso, prix, toll) => km * conso / 100 * prix + toll;
+
+  // Répartition « plus forts restes » : des montants exacts (en euros) vers des centimes entiers dont la somme = total arrondi
+  function allocate(exacts) {
+    const cents = exacts.map(x => x * 100);
+    const total = Math.round(cents.reduce((a, b) => a + b, 0) + 1e-9);
+    const floors = cents.map(c => Math.floor(c + 1e-7));
+    let rest = total - floors.reduce((a, b) => a + b, 0);
+    const order = cents.map((c, i) => ({ i, f: c - floors[i] })).sort((a, b) => b.f - a.f || a.i - b.i);
+    for (let k = 0; rest > 0 && k < order.length; k++, rest--) floors[order[k].i]++;
+    return { total, parts: floors };
+  }
+
+  // Calcule une journée : trajets en voiture, coût de chacun et part de chaque occupant (en centimes)
+  function computeDay(day) {
+    const p = day.params || {};
+    const conso = num(p.conso), prix = num(p.prix);
+    const legs = [];
+    for (const sens of SENS) {
+      if (!sensActif(day, sens)) continue;
+      const L = day[sens] || {};
+      const leg = { sens, navette: !!L.navette, voiture: !L.navette || !!L.voiture, driver: L.driver || '', passengers: (L.passengers || []).filter(n => n && n !== L.driver) };
+      if (!leg.voiture) { leg.km = 0; leg.toll = 0; leg.exact = 0; leg.people = []; legs.push(leg); continue; }
+      leg.km = num(leg.navette ? p.kmGare?.[sens] : p.km?.[sens]) || 0;
+      leg.toll = peageActif(day, sens) ? (num(p.peage?.[sens]) || 0) : 0;
+      leg.exact = (conso && prix) ? tripExact(leg.km, conso, prix, leg.toll) : leg.toll;
+      leg.people = leg.driver ? [leg.driver, ...leg.passengers] : [];
+      legs.push(leg);
+    }
+    const { total, parts } = allocate(legs.map(l => l.exact));
+    legs.forEach((leg, i) => {
+      leg.cents = parts[i];
+      leg.shares = [];
+      const n = leg.people.length;
+      if (!n || !leg.cents) { leg.share = 0; return; }
+      const base = Math.floor(leg.cents / n);          // part de chaque passager
+      leg.share = base;
+      leg.passengers.forEach(name => leg.shares.push({ name, cents: base, owesTo: leg.driver }));
+      leg.shares.unshift({ name: leg.driver, cents: leg.cents - base * (n - 1), owesTo: null }); // le conducteur absorbe l'arrondi
+    });
+    return { legs, totalCents: total };
+  }
+
+  // Agrège une période : dettes passager → conducteur, totaux par personne
+  function computePeriod(days, from, to, net) {
+    const inRange = days.filter(d => (!from || d.date >= from) && (!to || d.date <= to)).sort((a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)));
+    const pair = new Map();
+    let totalCents = 0;
+    const computed = inRange.map(d => {
+      const r = computeDay(d);
+      totalCents += r.totalCents;
+      for (const leg of r.legs) for (const s of leg.shares) if (s.owesTo && s.cents) {
+        const k = s.name + '\u0000' + s.owesTo;
+        pair.set(k, (pair.get(k) || 0) + s.cents);
+      }
+      return { day: d, ...r };
+    });
+    let debts = [...pair].map(([k, c]) => { const [from, to] = k.split('\u0000'); return { from, to, cents: c }; });
+    if (net) {
+      const out = [];
+      const seen = new Set();
+      for (const d of debts) {
+        const key = [d.from, d.to].sort().join('\u0000');
+        if (seen.has(key)) continue; seen.add(key);
+        const back = debts.find(x => x.from === d.to && x.to === d.from);
+        const diff = d.cents - (back ? back.cents : 0);
+        if (diff > 0) out.push({ from: d.from, to: d.to, cents: diff });
+        else if (diff < 0) out.push({ from: d.to, to: d.from, cents: -diff });
+      }
+      debts = out;
+    }
+    debts.sort((a, b) => b.cents - a.cents || a.from.localeCompare(b.from, 'fr'));
+    const byPax = {}, byDrv = {};
+    for (const d of debts) { byPax[d.from] = (byPax[d.from] || 0) + d.cents; byDrv[d.to] = (byDrv[d.to] || 0) + d.cents; }
+    return { days: computed, debts, byPax, byDrv, totalCents };
+  }
+
+  const euro = c => (c / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/ /g, ' ') + ' €';
+  return { num, tripExact, allocate, computeDay, computePeriod, euro, sensActif, peageActif, SENS };
+})();
+if (typeof module !== 'undefined') module.exports = Calc;
+// CALC-END
+</script>
+
+<script>
+{
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const { num, euro, computeDay, computePeriod } = Calc;
+const K = { s: 'covoit.v1.settings', d: 'covoit.v1.days', logo: 'covoit.v1.logo', ui: 'covoit.v1.ui' };
+const store = {
+  get(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { toast("Impossible d'enregistrer sur cet appareil"); return false; } }
+};
+const pad = n => String(n).padStart(2, '0');
+const isoLocal = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseISO = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const fmtDay = s => { const t = parseISO(s).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+const fmtShort = s => parseISO(s).toLocaleDateString('fr-FR');
+const fmtNum = v => v === null || v === undefined || v === '' ? '' : String(v).replace('.', ',');
+const getPath = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
+const setPath = (o, p, v) => { const ks = p.split('.'); let a = o; ks.slice(0, -1).forEach(k => a = a[k] ??= {}); a[ks.at(-1)] = v; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+const DEFAULTS = {
+  members: [],
+  meeting: { label: '', lon: null, lat: null },
+  dest: { label: 'Euroapi, 4 La Paterie, 63480 Vertolaye', lon: 3.702509, lat: 45.645885 },
+  gare: { label: 'Gare de Courpière, Avenue de la Gare, 63120 Courpière', lon: 3.541329, lat: 45.756565 },
+  conso: '', prix: '', km: { aller: '', retour: '' }, kmGare: { aller: '', retour: '' }, peage: { aller: '', retour: '' }
+};
+let S = Object.assign(structuredClone(DEFAULTS), store.get(K.s, {}));
+let DAYS = store.get(K.d, []);
+const saveS = () => { if (store.set(K.s, S)) { $('#savedNote').textContent = 'Réglages enregistrés sur cet appareil'; clearTimeout(saveS.t); saveS.t = setTimeout(() => $('#savedNote').textContent = '', 2200); } };
+const saveD = () => store.set(K.d, DAYS);
+
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+
+/* ---------- Onglets ---------- */
+const VIEWS = ['journee', 'recap', 'reglages'];
+function route() {
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'journee';
+  $$('section[data-view]').forEach(s => s.classList.toggle('on', s.dataset.view === v));
+  $$('.tabs a').forEach(a => a.dataset.tab === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  if (v === 'recap') renderRecap();
+  if (v === 'journee') {
+    if (!F.id && !F.touched) { F.params = snapshotParams(); ['aller', 'retour'].forEach(s => { F[s].passengers = F[s].passengers.filter(n => S.members.includes(n)); if (!S.members.includes(F[s].driver)) F[s].driver = ''; }); }
+    renderForm(); renderDayList();
+  }
+}
+addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
+
+/* ---------- Logo ---------- */
+function loadLogo() {
+  const img = $('#logoImg'), wm = $('#wordmark');
+  const show = src => { img.onload = () => { img.hidden = false; wm.hidden = true; }; img.onerror = () => { img.hidden = true; wm.hidden = false; }; img.src = src; };
+  const saved = store.get(K.logo, null);
+  if (saved) show(saved); else show('logo.png');
+}
+$('#logoFile').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    const im = new Image();
+    im.onload = () => { // réduit l'image pour le stockage local
+      const h = 120, w = Math.round(im.width * h / im.height), c = document.createElement('canvas');
+      c.width = Math.min(w, 480); c.height = h; c.getContext('2d').drawImage(im, 0, 0, c.width, h);
+      store.set(K.logo, c.toDataURL('image/png')); loadLogo(); toast('Logo mis à jour');
+    };
+    im.src = r.result;
+  };
+  r.readAsDataURL(f);
+});
+$('#logoReset').addEventListener('click', () => { try { localStorage.removeItem(K.logo); } catch {} loadLogo(); toast('Logo retiré'); });
+
+/* ---------- Réglages ---------- */
+function renderSettings() {
+  $$('[data-s]').forEach(i => i.value = fmtNum(getPath(S, i.dataset.s)));
+  ['meeting', 'dest', 'gare'].forEach(k => $('#a-' + k).value = S[k].label || '');
+  renderMembers();
+}
+$$('[data-s]').forEach(i => i.addEventListener('input', () => {
+  const v = i.value.trim(), n = num(v);
+  i.setAttribute('aria-invalid', v !== '' && n === null);
+  setPath(S, i.dataset.s, v === '' ? '' : (n ?? v));
+  saveS();
+}));
+function renderMembers() {
+  const ul = $('#memberList');
+  ul.innerHTML = S.members.length ? S.members.map((m, i) => `<li><span>${esc(m)}</span><button type="button" class="btn sm danger" data-del="${i}">Retirer</button></li>`).join('') : '<li class="hint">Aucun membre pour l\'instant.</li>';
+}
+$('#memberList').addEventListener('click', e => {
+  const b = e.target.closest('[data-del]'); if (!b) return;
+  if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Confirmer'; setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = 'Retirer'; } }, 3000); return; }
+  S.members.splice(+b.dataset.del, 1); saveS(); renderMembers();
+});
+$('#memberForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const n = $('#memberName').value.trim().replace(/\s+/g, ' ');
+  if (!n) return;
+  if (S.members.some(m => m.toLowerCase() === n.toLowerCase())) { toast(n + ' est déjà dans le groupe'); return; }
+  S.members.push(n); S.members.sort((a, b) => a.localeCompare(b, 'fr')); saveS(); renderMembers();
+  $('#memberName').value = ''; $('#memberName').focus();
+});
+
+/* Recherche d'adresse (Géoplateforme IGN, sans clé) */
+const GEO = 'https://data.geopf.fr/geocodage/search';
+const ROUTE = 'https://data.geopf.fr/navigation/itineraire';
+let geoDown = false;
+async function geocode(q, limit = 5) {
+  const r = await fetch(`${GEO}?q=${encodeURIComponent(q)}&limit=${limit}&autocomplete=1`);
+  if (!r.ok) throw new Error('geo');
+  const j = await r.json();
+  return (j.features || []).map(f => ({ label: f.properties.label, ctx: f.properties.context || '', lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }));
+}
+$$('[data-addr]').forEach(box => {
+  const key = box.dataset.addr, inp = box.querySelector('input');
+  let t, ctrl, list;
+  const close = () => { list?.remove(); list = null; };
+  inp.addEventListener('input', () => {
+    S[key] = { label: inp.value.trim(), lon: null, lat: null }; saveS();
+    clearTimeout(t); close();
+    const q = inp.value.trim();
+    if (q.length < 3 || geoDown) return;
+    t = setTimeout(async () => {
+      ctrl?.abort(); ctrl = new AbortController();
+      try {
+        const res = await geocode(q);
+        if (inp.value.trim() !== q) return;
+        close();
+        if (!res.length) return;
+        list = document.createElement('ul'); list.className = 'sugg';
+        list.innerHTML = res.map((r, i) => `<li><button type="button" data-i="${i}">${esc(r.label)}<small>${esc(r.ctx)}</small></button></li>`).join('');
+        list.addEventListener('click', e => {
+          const b = e.target.closest('button'); if (!b) return;
+          const r = res[+b.dataset.i];
+          S[key] = { label: r.label, lon: r.lon, lat: r.lat }; saveS();
+          inp.value = r.label; close();
+        });
+        box.appendChild(list);
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        geoDown = true;
+        $('#addrNote').textContent = "Suggestions indisponibles ici : saisissez l'adresse à la main, elle sera conservée telle quelle.";
+      }
+    }, 300);
+  });
+  inp.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  document.addEventListener('click', e => { if (!box.contains(e.target)) close(); });
+});
+
+async function coordsOf(key) {
+  const a = S[key];
+  if (a.lon != null && a.lat != null) return a;
+  if (!a.label) throw new Error('Adresse manquante : ' + ({ meeting: 'point de rendez-vous', dest: 'destination', gare: 'gare' })[key]);
+  const r = await geocode(a.label, 1);
+  if (!r.length) throw new Error('Adresse introuvable : ' + a.label);
+  S[key] = { label: a.label, lon: r[0].lon, lat: r[0].lat }; saveS();
+  return S[key];
+}
+async function routeKm(a, b) {
+  const u = `${ROUTE}?resource=bdtopo-osrm&profile=car&optimization=fastest&distanceUnit=kilometer&getSteps=false&getBbox=false&start=${a.lon},${a.lat}&end=${b.lon},${b.lat}`;
+  const r = await fetch(u); if (!r.ok) throw new Error('route');
+  const j = await r.json(); if (typeof j.distance !== 'number') throw new Error('route');
+  return Math.round(j.distance * 10) / 10;
+}
+$('#calcDist').addEventListener('click', async () => {
+  const btn = $('#calcDist'), note = $('#distNote');
+  btn.disabled = true; note.className = 'hint'; note.textContent = 'Calcul des itinéraires…';
+  try {
+    const m = await coordsOf('meeting'), d = await coordsOf('dest'), g = await coordsOf('gare');
+    const [a, r, ga, gr] = await Promise.all([routeKm(m, d), routeKm(d, m), routeKm(m, g), routeKm(g, m)]);
+    S.km = { aller: a, retour: r }; S.kmGare = { aller: ga, retour: gr }; saveS(); renderSettings();
+    note.className = 'ok'; note.textContent = `Distances routières calculées (itinéraire le plus rapide, IGN). Vous pouvez les corriger.`;
+  } catch (e) {
+    note.className = 'err';
+    note.textContent = e.message?.startsWith('Adresse') ? e.message : "Calcul indisponible ici : saisissez les distances à la main.";
+  } finally { btn.disabled = false; }
+});
+
+/* ---------- Journée ---------- */
+const snapshotParams = () => structuredClone({ conso: num(S.conso), prix: num(S.prix), km: { aller: num(S.km.aller), retour: num(S.km.retour) }, kmGare: { aller: num(S.kmGare.aller), retour: num(S.kmGare.retour) }, peage: { aller: num(S.peage.aller) ?? 0, retour: num(S.peage.retour) ?? 0 } });
+const lastUsed = () => store.get(K.ui, {}).last || null;
+function newDay() {
+  const last = lastUsed();
+  const leg = s => ({ navette: false, voiture: true, driver: last?.[s]?.driver && S.members.includes(last[s].driver) ? last[s].driver : '', passengers: (last?.[s]?.passengers || []).filter(n => S.members.includes(n)) });
+  return { id: null, date: isoLocal(new Date()), type: 'ar', peage: last?.peage || 'aucun', aller: leg('aller'), retour: leg('retour'), params: snapshotParams() };
+}
+let F = newDay();
+
+function legHTML(sens) {
+  const L = F[sens], active = Calc.sensActif(F, sens);
+  const title = sens === 'aller' ? 'Aller' : 'Retour';
+  if (!active) return '';
+  const people = S.members.filter(m => m !== L.driver);
+  const voiture = !L.navette || L.voiture;
+  return `<h3>${title}</h3>
+  <label class="check"><input type="checkbox" data-leg="${sens}" data-k="navette" ${L.navette ? 'checked' : ''}><span>Navette gare de Courpière ↔ Euroapi prise</span></label>
+  ${L.navette ? `<div class="seg" role="group" aria-label="Tronçon en voiture" style="margin-bottom:10px">
+     <button type="button" data-leg="${sens}" data-k="voiture" data-v="1" aria-pressed="${!!L.voiture}">${sens === 'aller' ? 'Voiture jusqu\'à la gare' : 'Voiture depuis la gare'}</button>
+     <button type="button" data-leg="${sens}" data-k="voiture" data-v="0" aria-pressed="${!L.voiture}">Sans voiture</button></div>` : ''}
+  ${voiture ? `<label class="f"><span>Conducteur</span><select data-leg="${sens}" data-k="driver">
+      <option value="">Choisir…</option>${S.members.map(m => `<option ${m === L.driver ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+    <span class="hint" style="display:block;font-weight:600;margin-bottom:6px">Passagers</span>
+    <div class="chips">${people.length ? people.map(m => `<button type="button" class="chip" data-leg="${sens}" data-k="pax" data-v="${esc(m)}" aria-pressed="${L.passengers.includes(m)}">${esc(m)}</button>`).join('') : '<span class="hint">Ajoutez des membres dans les réglages.</span>'}</div>
+    ${sens === 'retour' && Calc.sensActif(F, 'aller') ? '<button type="button" class="btn sm" data-copy-aller style="margin-top:10px">Mêmes personnes qu\'à l\'aller</button>' : ''}`
+    : '<p class="hint">Aucun tronçon en voiture : aucun frais de voiture pour ce sens.</p>'}`;
+}
+function renderLegs() {
+  $('#legAller').innerHTML = legHTML('aller'); $('#legAller').hidden = !Calc.sensActif(F, 'aller');
+  $('#legRetour').innerHTML = legHTML('retour'); $('#legRetour').hidden = !Calc.sensActif(F, 'retour');
+  renderPreview();
+}
+function renderPreview() {
+  const r = computeDay(F);
+  const lines = r.legs.map(l => {
+    const t = l.sens === 'aller' ? 'Aller' : 'Retour';
+    if (!l.voiture) return `<div>${t} : navette seule, <b>0,00 €</b></div>`;
+    if (!l.driver) return `<div>${t} : choisissez le conducteur</div>`;
+    const n = l.people.length;
+    return `<div>${t} : <span class="num">${fmtNum(l.km)} km</span>${l.toll ? ` + péage <span class="num">${euro(Math.round(l.toll * 100))}</span>` : ''} = <b class="num">${euro(l.cents)}</b>${n > 1 ? `, soit <b class="num">${euro(l.share)}</b> par passager` : ' (conducteur seul)'}</div>`;
+  });
+  $('#dayPreview').innerHTML = (lines.join('') || '<div>Aucun trajet.</div>') + `<div style="margin-top:4px">Total de la journée : <b class="num">${euro(r.totalCents)}</b></div>`;
+}
+function renderParams() { $$('[data-p]').forEach(i => i.value = fmtNum(getPath(F.params, i.dataset.p))); }
+function renderForm() {
+  $('#noMembers').hidden = S.members.length > 0;
+  $('#fDate').value = F.date; $('#fPeage').value = F.peage;
+  $$('#fType button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === F.type));
+  $('#formTitle').textContent = F.id ? 'Modifier la journée' : 'Ajouter une journée';
+  $('#saveBtn').textContent = F.id ? 'Enregistrer les modifications' : 'Enregistrer la journée';
+  $('#cancelEdit').hidden = !F.id;
+  renderParams(); renderLegs();
+}
+$('#fDate').addEventListener('input', e => F.date = e.target.value);
+$('#fPeage').addEventListener('change', e => { F.peage = e.target.value; renderPreview(); });
+$('#fType').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; F.type = b.dataset.v; renderForm(); });
+$$('[data-p]').forEach(i => i.addEventListener('input', () => {
+  const v = i.value.trim(); setPath(F.params, i.dataset.p, v === '' ? null : num(v)); F.touched = true;
+  i.setAttribute('aria-invalid', v !== '' && num(v) === null); renderPreview();
+}));
+$('#reloadParams').addEventListener('click', () => { F.params = snapshotParams(); renderParams(); renderPreview(); toast('Réglages actuels appliqués à cette journée'); });
+$('#dayForm').addEventListener('click', e => {
+  if (e.target.closest('[data-copy-aller]')) { F.retour.driver = F.aller.driver; F.retour.passengers = [...F.aller.passengers]; renderLegs(); return; }
+  const b = e.target.closest('button[data-leg]'); if (!b) return;
+  const L = F[b.dataset.leg];
+  if (b.dataset.k === 'pax') { const n = b.dataset.v; L.passengers = L.passengers.includes(n) ? L.passengers.filter(x => x !== n) : [...L.passengers, n]; }
+  if (b.dataset.k === 'voiture') L.voiture = b.dataset.v === '1';
+  renderLegs();
+});
+$('#dayForm').addEventListener('change', e => {
+  const el = e.target; if (!el.dataset.leg) return;
+  const L = F[el.dataset.leg];
+  if (el.dataset.k === 'navette') { L.navette = el.checked; if (el.checked) L.voiture = true; }
+  if (el.dataset.k === 'driver') { L.driver = el.value; L.passengers = L.passengers.filter(x => x !== el.value); }
+  renderLegs();
+});
+function validate() {
+  if (!F.date) return 'Choisissez une date.';
+  const p = F.params; let needCar = false;
+  for (const s of Calc.SENS) {
+    if (!Calc.sensActif(F, s)) continue;
+    const L = F[s], name = s === 'aller' ? "l'aller" : 'le retour';
+    if (L.navette && !L.voiture) continue;
+    needCar = true;
+    if (!L.driver) return `Choisissez le conducteur pour ${name}.`;
+    const km = L.navette ? p.kmGare?.[s] : p.km?.[s];
+    if (!(km > 0)) return `Indiquez la distance en voiture pour ${name} (Paramètres de calcul ou Réglages).`;
+  }
+  if (needCar && !(p.conso > 0 && p.prix > 0)) return 'Indiquez la consommation et le prix du carburant (Réglages).';
+  return '';
+}
+$('#dayForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const msg = validate(); $('#formErr').textContent = msg;
+  if (msg) { if (/Paramètres|Réglages/.test(msg)) $('#paramsBox').open = true; return; }
+  const clean = structuredClone(F); delete clean.touched;
+  const edit = !!clean.id;
+  if (edit) { const i = DAYS.findIndex(d => d.id === clean.id); if (i >= 0) DAYS[i] = clean; else DAYS.push(clean); }
+  else { clean.id = uid(); clean.created = Date.now(); DAYS.push(clean); }
+  saveD();
+  store.set(K.ui, { last: { peage: clean.peage, aller: { driver: clean.aller.driver, passengers: clean.aller.passengers }, retour: { driver: clean.retour.driver, passengers: clean.retour.passengers } } });
+  toast(edit ? 'Journée modifiée, montants recalculés' : `Journée du ${fmtShort(clean.date)} enregistrée`);
+  F = newDay(); renderForm(); renderDayList();
+});
+$('#cancelEdit').addEventListener('click', () => { F = newDay(); $('#formErr').textContent = ''; renderForm(); });
+
+function legSummary(l) {
+  const t = l.sens === 'aller' ? 'Aller' : 'Retour';
+  if (!l.voiture) return `${t} : navette seule`;
+  const others = l.passengers.length ? ' avec ' + l.passengers.join(', ') : ', seul';
+  return `${t}${l.navette ? ' (jusqu\'à la gare)' : ''} : ${l.driver}${others}`;
+}
+function renderDayList() {
+  const box = $('#dayList');
+  if (!DAYS.length) { box.innerHTML = '<p class="hint">Aucune journée enregistrée. Remplissez le formulaire ci-dessus.</p>'; return; }
+  const sorted = [...DAYS].sort((a, b) => b.date.localeCompare(a.date));
+  box.innerHTML = sorted.map(d => {
+    const r = computeDay(d);
+    return `<div class="dayd"><h3><span>${esc(fmtDay(d.date))}</span><span class="num">${euro(r.totalCents)}</span></h3>
+      ${r.legs.map(l => `<p class="who">${esc(legSummary(l))}${l.voiture ? ` · <span class="num">${euro(l.cents)}</span>` : ''}</p>`).join('')}
+      <div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-edit="${esc(d.id)}">Modifier</button><button type="button" class="btn sm danger" data-rm="${esc(d.id)}">Supprimer</button></div></div>`;
+  }).join('');
+}
+$('#dayList').addEventListener('click', e => {
+  const ed = e.target.closest('[data-edit]'), rm = e.target.closest('[data-rm]');
+  if (ed) { const d = DAYS.find(x => x.id === ed.dataset.edit); if (!d) return; F = structuredClone(d); $('#formErr').textContent = ''; renderForm(); $('#dayForm').scrollIntoView({ behavior: 'smooth' }); }
+  if (rm) {
+    if (rm.dataset.confirm !== '1') { rm.dataset.confirm = '1'; rm.textContent = 'Confirmer la suppression'; setTimeout(() => { if (rm.isConnected) { rm.dataset.confirm = ''; rm.textContent = 'Supprimer'; } }, 3500); return; }
+    DAYS = DAYS.filter(x => x.id !== rm.dataset.rm); saveD(); if (F.id === rm.dataset.rm) F = newDay(); renderForm(); renderDayList(); toast('Journée supprimée');
+  }
+});
+
+/* ---------- Récapitulatif ---------- */
+function setPreset(p) {
+  const t = new Date(); let a, b;
+  if (p === 'month') { a = new Date(t.getFullYear(), t.getMonth(), 1); b = new Date(t.getFullYear(), t.getMonth() + 1, 0); }
+  if (p === 'prev') { a = new Date(t.getFullYear(), t.getMonth() - 1, 1); b = new Date(t.getFullYear(), t.getMonth(), 0); }
+  if (p === 'week') { const wd = (t.getDay() + 6) % 7; a = new Date(t.getFullYear(), t.getMonth(), t.getDate() - wd); b = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 6); }
+  if (p === 'all') { const ds = DAYS.map(d => d.date).sort(); $('#rFrom').value = ds[0] || ''; $('#rTo').value = ds.at(-1) || ''; }
+  else { $('#rFrom').value = isoLocal(a); $('#rTo').value = isoLocal(b); }
+  $$('#presets .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.p === p));
+  renderRecap();
+}
+$('#presets').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) setPreset(c.dataset.p); });
+['#rFrom', '#rTo'].forEach(s => $(s).addEventListener('input', () => { $$('#presets .chip').forEach(c => c.setAttribute('aria-pressed', false)); renderRecap(); }));
+$('#rNet').addEventListener('change', renderRecap);
+let lastRecap = null;
+function renderRecap() {
+  const from = $('#rFrom').value, to = $('#rTo').value, net = $('#rNet').checked;
+  const R = lastRecap = computePeriod(DAYS, from, to, net);
+  $('#rDebts').innerHTML = R.debts.length
+    ? `<ul class="debts">${R.debts.map(d => `<li><span><b>${esc(d.from)}</b> doit <span class="amt num">${euro(d.cents)}</span> à <b>${esc(d.to)}</b></span></li>`).join('')}</ul>`
+    : `<p class="hint">${R.days.length ? 'Rien à régler sur cette période.' : 'Aucune journée sur cette période.'}</p>`;
+  $('#rTotal').textContent = euro(R.totalCents);
+  const tbl = o => { const e = Object.entries(o).sort((a, b) => b[1] - a[1]); return e.length ? e.map(([n, c]) => `<tr><td>${esc(n)}</td><td class="num">${euro(c)}</td></tr>`).join('') : '<tr><td class="hint">—</td><td></td></tr>'; };
+  $('#rByPax').innerHTML = tbl(R.byPax); $('#rByDrv').innerHTML = tbl(R.byDrv);
+  $('#rDays').innerHTML = R.days.length ? R.days.map(x => `<div class="dayd"><h3><span>${esc(fmtDay(x.day.date))}</span><span class="num">${euro(x.totalCents)}</span></h3>
+    ${x.legs.map(l => legDetailHTML(l)).join('')}</div>`).join('') : '<p class="hint">Aucune journée sur cette période.</p>';
+  $('#copyFallback').hidden = true;
+}
+function legDetailHTML(l) {
+  const t = l.sens === 'aller' ? 'Aller' : 'Retour';
+  if (!l.voiture) return `<p>${t} : navette seule, <span class="num">0,00 €</span></p>`;
+  const debts = l.shares.filter(s => s.owesTo).map(s => `${esc(s.name)} doit ${euro(s.cents)} à ${esc(s.owesTo)}`).join(' · ');
+  return `<p>${t} : voiture de <b>${esc(l.driver)}</b>${l.navette ? ' jusqu\'à la gare' : ''}, <span class="num">${fmtNum(l.km)} km</span>${l.toll ? `, péage <span class="num">${euro(Math.round(l.toll * 100))}</span>` : ''} → <b class="num">${euro(l.cents)}</b></p>
+    <p class="who">${debts || 'Conducteur seul : aucun partage'}</p>`;
+}
+function recapText() {
+  const R = lastRecap || computePeriod(DAYS, $('#rFrom').value, $('#rTo').value, $('#rNet').checked);
+  const from = $('#rFrom').value, to = $('#rTo').value;
+  const out = ['Covoiturage Euroapi – Vertolaye'];
+  out.push(from && to ? `Période du ${fmtShort(from)} au ${fmtShort(to)}` : 'Toutes les journées');
+  out.push('', 'À régler :');
+  if (R.debts.length) R.debts.forEach(d => out.push(`- ${d.from} doit ${euro(d.cents)} à ${d.to}`)); else out.push('- Rien à régler');
+  out.push('', `Total des frais de voiture : ${euro(R.totalCents)}`, '', 'Détail par jour :');
+  R.days.forEach(x => {
+    out.push(`${fmtDay(x.day.date)} (${euro(x.totalCents)})`);
+    x.legs.forEach(l => {
+      const t = l.sens === 'aller' ? 'Aller' : 'Retour';
+      if (!l.voiture) { out.push(`  ${t} : navette seule, 0,00 €`); return; }
+      const parts = l.shares.filter(s => s.owesTo).map(s => `${s.name} ${euro(s.cents)}`).join(', ');
+      out.push(`  ${t} : voiture de ${l.driver}${l.navette ? " jusqu'à la gare" : ''}, ${fmtNum(l.km)} km${l.toll ? ', péage ' + euro(Math.round(l.toll * 100)) : ''} = ${euro(l.cents)}${parts ? ' → ' + parts : ' (seul)'}`);
+    });
+  });
+  out.push('', 'Partage à parts égales entre les occupants, conducteur compris.');
+  return out.join('\n');
+}
+async function copyText(txt, fallbackEl) {
+  try { await navigator.clipboard.writeText(txt); return true; } catch {}
+  try { const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); if (ok) return true; } catch {}
+  if (fallbackEl) { fallbackEl.hidden = false; fallbackEl.value = txt; fallbackEl.focus(); fallbackEl.select(); }
+  return false;
+}
+$('#copyBtn').addEventListener('click', async () => { toast(await copyText(recapText(), $('#copyFallback')) ? 'Récapitulatif copié : collez-le dans le groupe' : 'Sélectionnez le texte ci-dessous pour le copier'); });
+if (navigator.share) {
+  $('#shareBtn').hidden = false;
+  $('#shareBtn').addEventListener('click', async () => { try { await navigator.share({ title: 'Covoiturage Euroapi', text: recapText() }); } catch (e) { if (e.name !== 'AbortError') $('#copyBtn').click(); } });
+}
+
+/* ---------- Sauvegarde ---------- */
+$('#exportBtn').addEventListener('click', async () => {
+  const txt = JSON.stringify({ app: 'covoiturage-euroapi', v: 1, settings: S, days: DAYS });
+  toast(await copyText(txt, null) ? 'Sauvegarde copiée' : 'Copie impossible sur cet appareil');
+});
+$('#importToggle').addEventListener('click', () => { $('#importBox').hidden = !$('#importBox').hidden; });
+$('#importBtn').addEventListener('click', () => {
+  try {
+    const j = JSON.parse($('#importText').value);
+    if (j.app !== 'covoiturage-euroapi' || !Array.isArray(j.days)) throw 0;
+    S = Object.assign(structuredClone(DEFAULTS), j.settings || {}); DAYS = j.days; saveS(); saveD();
+    $('#importErr').textContent = ''; $('#importText').value = ''; $('#importBox').hidden = true;
+    F = newDay(); renderSettings(); toast('Données restaurées');
+  } catch { $('#importErr').textContent = "Ce texte n'est pas une sauvegarde valide de l'application."; }
+});
+
+/* ---------- Installation (PWA) ---------- */
+let deferred;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('#installBtn').hidden = false; });
+$('#installBtn').addEventListener('click', async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; $('#installBtn').hidden = true; });
+if ('serviceWorker' in navigator && location.protocol === 'https:') { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch {} }
+
+/* ---------- Démarrage ---------- */
+loadLogo(); renderSettings(); setPreset('month'); route();
+}
+</script>
+</body>
+</html>
